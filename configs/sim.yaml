@@ -1,0 +1,10 @@
+model: ../assets/mujoco/go2_nero/go2_nero_mounted_scene.xml
+policy: ../assets/policy/go2_nero_wbc.pt
+timestep: 0.005
+decimation: 4
+default_angles: [-0.1, 0.8, -1.5, 0.1, 0.8, -1.5, -0.1, 1.0, -1.5, 0.1, 1.0, -1.5,
+                 0.0, 0.0, 0.0, 1.22, 0.0, 0.0, 1.31]
+end_effector_target: [-0.32, 0.0, 0.50]
+arm_kp: [50.0, 42.5, 30.0, 20.0, 12.5, 5.0, 2.5]
+arm_damping: [50.0, 30.0, 35.0, 12.0, 10.0, 5.0, 2.5]
+arm_force_limit: 25.0

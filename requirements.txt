@@ -1,0 +1,7 @@
+# Runtime dependencies, kept in sync with pyproject.toml.
+numpy==1.26.0
+torch==2.7.0
+mujoco==3.17.0
+PyYAML==6.0.2
+glfw==2.11.1
+python-xlib==0.33; sys_platform == "linux"
