@@ -9,6 +9,7 @@ class Action(Enum):
     STOP = auto()
     EMERGENCY_STOP = auto()
     RESET = auto()
+    TOGGLE_MODE = auto()
 
 
 @dataclass(frozen=True)
@@ -21,6 +22,7 @@ class OperatorInput:
     axes: tuple[float, float, float] = (0.0, 0.0, 0.0)
     actions: frozenset[Action] = frozenset()
     motion_neutral: bool = True
+    selected_arm_joint: int = 0
 
 
 class OperatorInputSource(Protocol):

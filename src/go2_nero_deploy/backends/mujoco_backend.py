@@ -25,6 +25,7 @@ class MujocoBackend:
         if not np.array_equal(self.model.actuator_trnid[self.actuators, 0], joint_ids):
             raise ValueError("MJCF actuator-to-joint mapping does not match the policy")
         self.arm_kp = np.asarray(cfg["arm_kp"], dtype=np.float64)
+        self.arm_limits = self.model.jnt_range[[joint.id for joint in joints[12:]]].copy()
         self.arm_limit = float(cfg["arm_force_limit"])
         self.model.dof_damping[self.dofs[12:]] = cfg["arm_damping"]
         self.model.actuator_forcerange[self.actuators[12:]] = [-self.arm_limit, self.arm_limit]

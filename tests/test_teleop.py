@@ -31,10 +31,11 @@ class TeleopTest(unittest.TestCase):
 
     def tick(
         self, *actions, connected=True, deadman=False, axes=(0.0, 0.0, 0.0),
-        age=0.0, motion_neutral=True,
+        age=0.0, motion_neutral=True, selected_arm_joint=0,
     ):
         sample = OperatorInput(
             self.now - age, connected, deadman, axes, frozenset(actions), motion_neutral,
+            selected_arm_joint,
         )
         self.runtime.operate(sample, dt=self.dt)
         self.backend.step()
@@ -78,6 +79,9 @@ class TeleopTest(unittest.TestCase):
             self.tick()
             self.tick(**drive)
             self.assertGreater(self.machine.velocity[0], 0)
+            self.now += INPUT_TIMEOUT + self.dt
+            self.tick(**drive)
+            np.testing.assert_array_equal(self.machine.velocity, 0)
             self.tick(connected=False, **drive)
             np.testing.assert_array_equal(self.machine.velocity, 0)
             self.tick(**drive)
@@ -90,9 +94,56 @@ class TeleopTest(unittest.TestCase):
             self.tick()
             self.tick(**drive)
             self.assertGreater(self.machine.velocity[0], 0)
-            self.now += INPUT_TIMEOUT + self.dt
-            self.tick(**drive)
-            np.testing.assert_array_equal(self.machine.velocity, 0)
+
+    def test_policy_arm_outputs_are_not_used_as_arm_targets(self):
+        self.machine.enter(State.WBC, self.backend.read())
+        self.machine.wbc_since = self.backend.read().time - 0.2
+        arm_target = self.backend.read().q[12:].copy()
+        self.machine.arm_target = arm_target.copy()
+        policy_target = np.r_[np.zeros(12), np.full(7, 2.0)]
+        with patch.object(self.machine.policy, "step", return_value=policy_target):
+            command = self.machine.target(self.backend.read())
+        np.testing.assert_array_equal(command.q[12:], arm_target)
+        np.testing.assert_allclose(command.q[:12], policy_target[:12], atol=1e-12)
+
+    def test_keyboard_arm_mode_changes_only_selected_joint(self):
+        self.machine.enter(State.WBC, self.backend.read())
+        limits = self.backend.arm_limits
+        self.machine.set_arm_limits(limits)
+        with patch.object(self.runtime, "tick"):
+            self.tick(Action.TOGGLE_MODE)
+            self.assertEqual(self.runtime.control_mode, "arm")
+            self.tick()
+            before = self.machine.arm_target.copy()
+            self.tick(deadman=True, axes=(1.0, 0.0, 0.0))
+        delta = self.machine.arm_target - before
+        self.assertGreater(delta[0], 0.0)
+        np.testing.assert_array_equal(delta[1:], 0.0)
+        self.assertEqual(self.machine.velocity[0], 0.0)
+
+    def test_keyboard_arm_mode_obeys_model_joint_limits(self):
+        self.machine.set_arm_limits(self.backend.arm_limits)
+        self.machine.arm_target[0] = self.backend.arm_limits[0, 1]
+        self.machine.adjust_arm_joint(0, 0.5)
+        self.assertEqual(self.machine.arm_target[0], self.backend.arm_limits[0, 1])
+
+    def test_changing_selected_joint_requires_neutral_input(self):
+        self.machine.enter(State.WBC, self.backend.read())
+        self.machine.set_arm_limits(self.backend.arm_limits)
+        with patch.object(self.runtime, "tick"):
+            self.tick(Action.TOGGLE_MODE)
+            self.tick()
+            self.tick(deadman=True, axes=(1.0, 0.0, 0.0))
+            first_target = self.machine.arm_target.copy()
+            self.tick(deadman=True, axes=(1.0, 0.0, 0.0), selected_arm_joint=1)
+            changed_target = self.machine.arm_target.copy()
+            self.tick(deadman=True, axes=(1.0, 0.0, 0.0), selected_arm_joint=1)
+            held_target = self.machine.arm_target.copy()
+            self.tick(selected_arm_joint=1)
+            self.tick(deadman=True, axes=(1.0, 0.0, 0.0), selected_arm_joint=1)
+        np.testing.assert_array_equal(changed_target, first_target)
+        np.testing.assert_array_equal(held_target, first_target)
+        self.assertGreater(self.machine.arm_target[1], first_target[1])
 
     def test_emergency_has_priority_and_reset_cannot_enable(self):
         floor_id = self.backend.model.geom("floor").id

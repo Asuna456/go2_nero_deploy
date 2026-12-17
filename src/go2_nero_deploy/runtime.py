@@ -12,6 +12,7 @@ INPUT_TIMEOUT = 0.15
 FEEDBACK_TIMEOUT = 0.10
 MAX_VELOCITY = np.array([0.25, 0.15, 0.35])
 VELOCITY_SLEW = np.array([0.50, 0.40, 0.80])
+ARM_JOINT_SPEED = 0.25
 
 
 class Runtime:
@@ -27,6 +28,8 @@ class Runtime:
         self._last_input_at: float | None = None
         self._feedback_time: float | None = None
         self._feedback_at = 0.0
+        self.control_mode = "walk"
+        self.selected_arm_joint = 0
 
     def _read_feedback(self, now: float) -> RobotState:
         feedback = self.backend.read()
@@ -89,6 +92,7 @@ class Runtime:
         valid = (
             sample.connected and 0.0 <= now - sample.sampled_at <= INPUT_TIMEOUT
             and axes.shape == (3,) and np.isfinite(axes).all()
+            and type(sample.selected_arm_joint) is int and 0 <= sample.selected_arm_joint < 7
         )
         neutral = valid and sample.motion_neutral and not sample.deadman and not np.any(axes)
         if not valid or expired or self.machine.state != State.WBC:
@@ -105,9 +109,30 @@ class Runtime:
         elif Action.START in actions and neutral and self.machine.state == State.READ_ONLY:
             self.start(authorized=True)
 
+        selection_changed = valid and sample.selected_arm_joint != self.selected_arm_joint
+        if valid:
+            self.selected_arm_joint = sample.selected_arm_joint
+        if self.control_mode == "arm" and selection_changed:
+            self._need_neutral = True
+        if Action.TOGGLE_MODE in actions and neutral and self.machine.state == State.WBC:
+            self.control_mode = "arm" if self.control_mode == "walk" else "walk"
+            self.machine.velocity.fill(0.0)
+            self._need_neutral = True
+
         target = np.zeros(3)
-        if not self._need_neutral and sample.deadman and not self._stop_requested:
+        if (
+            self.control_mode == "walk" and not self._need_neutral
+            and sample.deadman and not self._stop_requested
+        ):
             target = np.clip(axes, -1.0, 1.0) * MAX_VELOCITY
+        if (
+            self.control_mode == "arm" and not self._need_neutral
+            and sample.deadman and not self._stop_requested
+            and self.machine.state == State.WBC
+        ):
+            self.machine.adjust_arm_joint(
+                self.selected_arm_joint, float(np.clip(axes[0], -1.0, 1.0)) * ARM_JOINT_SPEED * dt,
+            )
         delta = VELOCITY_SLEW * dt
         self.machine.velocity += np.clip(target - self.machine.velocity, -delta, delta)
         handover = self.machine.state == State.READY and neutral and Action.HANDOVER in actions
@@ -122,6 +147,7 @@ class Runtime:
         self._need_neutral = True
         self._stop_requested = False
         self.machine.velocity.fill(0.0)
+        self.control_mode = "walk"
         self.machine.enter(State.READ_ONLY, feedback)
         self.fault_reason = None
 

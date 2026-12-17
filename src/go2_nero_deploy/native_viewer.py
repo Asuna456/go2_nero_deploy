@@ -14,7 +14,7 @@ from .telemetry import VELOCITY_LABELS, VelocityTelemetry
 
 ACTION_KEYS = {
     "z": Action.START, "c": Action.HANDOVER, "x": Action.STOP,
-    "Escape": Action.EMERGENCY_STOP, "r": Action.RESET,
+    "Escape": Action.EMERGENCY_STOP, "r": Action.RESET, "Tab": Action.TOGGLE_MODE,
 }
 AXIS_KEYS = (("w", "s"), ("a", "d"), ("q", "e"))
 DIRECTION_KEYS = {key for pair in AXIS_KEYS for key in pair}
@@ -30,9 +30,10 @@ class X11Keyboard:
         self.pid_atom = self.display.intern_atom("_NET_WM_PID")
         self.window = None
         self.held: set[str] | None = None
+        self.selected_arm_joint = 0
         self.keycodes = {
             key: self.display.keysym_to_keycode(XK.string_to_keysym(key))
-            for key in DIRECTION_KEYS | SHIFT_KEYS | ACTION_KEYS.keys()
+            for key in DIRECTION_KEYS | SHIFT_KEYS | ACTION_KEYS.keys() | set("1234567")
         }
 
     def close(self) -> None:
@@ -75,6 +76,8 @@ class X11Keyboard:
                 if code and bitmap[code // 8] & (1 << (code % 8))}
         pressed = held - self.held if self.held is not None else set()
         self.held = held
+        for key in pressed.intersection("1234567"):
+            self.selected_arm_joint = int(key) - 1
         vx, vy, yaw_rate = (float((a in held) - (b in held)) for a, b in AXIS_KEYS)
         return OperatorInput(
             sampled_at=monotonic(),
@@ -83,6 +86,7 @@ class X11Keyboard:
             axes=(vx, vy, yaw_rate),
             actions=frozenset(ACTION_KEYS[key] for key in pressed & ACTION_KEYS.keys()),
             motion_neutral=not bool(DIRECTION_KEYS & held),
+            selected_arm_joint=self.selected_arm_joint,
         )
 
 
@@ -96,7 +100,7 @@ class NativeKeyboardViewer:
         self.snapshot = np.empty(mujoco.mj_stateSize(model, SNAPSHOT))
         self.handle: viewer.Handle | None = None
         self.keyboard: X11Keyboard | None = None
-        self.status: tuple[State, str, str | None] | None = None
+        self.status: tuple[State, str, str | None, str] | None = None
 
     def __enter__(self):
         self.keyboard = X11Keyboard()
@@ -136,13 +140,16 @@ class NativeKeyboardViewer:
     def poll(self) -> OperatorInput:
         return self.keyboard.poll()
 
-    def render(self, state: State, detail: str, *, telemetry: VelocityTelemetry | None = None) -> None:
+    def render(
+        self, state: State, detail: str, *, telemetry: VelocityTelemetry | None = None,
+        control_detail: str = "",
+    ) -> None:
         with self.handle.lock():
             self._copy_state()
         values = telemetry.values if telemetry is not None else None
-        status = (state, detail, values)
+        status = (state, detail, values, control_detail)
         if status != self.status:
-            texts = [(None, None, STATE_LABELS[state], detail)]
+            texts = [(None, None, STATE_LABELS[state], "\n".join(part for part in (detail, control_detail) if part))]
             if values is not None:
                 texts.append((None, mujoco.mjtGridPos.mjGRID_BOTTOMRIGHT, VELOCITY_LABELS, values))
             self.handle.set_texts(texts)

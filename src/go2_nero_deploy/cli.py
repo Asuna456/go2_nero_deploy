@@ -49,6 +49,7 @@ def run_sim(path: Path, *, telemetry: bool = False) -> int:
     machine = StateMachine(policy, cfg["default_angles"], cfg["end_effector_target"])
     backend = MujocoBackend(path.parent / cfg["model"], cfg, np.concatenate((LYING, PARK)))
     runtime = Runtime(backend, machine, decimation)
+    machine.set_arm_limits(backend.arm_limits)
     try:
         with SimViewer(backend.model, backend.data) as window:
             diagnostics = VelocityTelemetry() if telemetry else None
@@ -82,6 +83,12 @@ def run_operator_loop(
             runtime.emergency_stop(str(exc))
         state = runtime.machine.state
         detail = runtime.fault_reason or runtime.machine.stop_reason or ""
+        mode_detail = (
+            f"Mode: {runtime.control_mode.upper()} | J{runtime.selected_arm_joint + 1} selected | "
+            "Tab mode, Shift+W/S move selected joint"
+            if runtime.control_mode == "arm"
+            else "Mode: WALK | Tab mode, Shift+W/S forward, A/D strafe, Q/E turn"
+        )
         if state != previous:
             print(f"[state] t={backend.data.time:.2f}s {state} {detail}".rstrip(), flush=True)
             previous = state
@@ -90,7 +97,7 @@ def run_operator_loop(
             if telemetry is not None:
                 command = runtime.machine.policy.last_velocity if state in (State.WBC, State.BRAKE) else None
                 telemetry.sample(backend.read(), command)
-            view.render(state, detail, telemetry=telemetry)
+            view.render(state, detail, telemetry=telemetry, control_detail=mode_detail)
             next_frame = now + 1.0 / 60
         next_tick = max(next_tick + dt, now)
         time.sleep(max(0.0, next_tick - time.monotonic()))

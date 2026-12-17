@@ -1,10 +1,12 @@
 # Go2 + NERO Deployment
 
-Go2 四足机器人与 NERO 七轴机械臂的独立部署项目。当前版本使用已有的 TorchScript 全身控制（WBC）策略，在 MuJoCo 中完成底盘和机械臂的联合仿真，并提供带安全状态机的键盘操作窗口。
+Go2 四足机器人与 NERO 七轴机械臂的独立部署项目。当前版本使用已有的全身控制（WBC）策略，在 MuJoCo 中完成底盘和机械臂的联合仿真，并提供带安全状态机的键盘操作窗口。
 
 > **当前范围**
 >
-> 本仓库目前只实现 `go2-nero sim`。Go2 DDS、NERO CAN 网关以及实机启动入口仍处于设计阶段，尚未接入或验证。
+> 本仓库目前实现 `go2-nero sim`。Go2 DDS、Go2 侧 NERO CAN 服务以及实机启动入口仍待接入和验证。
+
+实机目标是由策略控制 Go2 腿关节，由遥控器经 AgileX SDK 控制 NERO。项目框架、下载清单和建成后的操作顺序见 [实机部署设计](DEPLOYMENT.md)。
 
 ## 功能状态
 
@@ -19,15 +21,6 @@ Go2 四足机器人与 NERO 七轴机械臂的独立部署项目。当前版本�
 
 ## 快速开始
 
-### 环境要求
-
-- 带图形桌面的 Linux 环境
-- Python 3.11 或更高版本
-- 64 位 Python 运行时
-- 能够在本地打开 GLFW 窗口或 MuJoCo 原生窗口
-
-项目依赖固定在 [pyproject.toml](pyproject.toml)，并同步列在 [requirements.txt](requirements.txt)。首次运行会加载约 55 MB 的模型资源和策略权重。
-
 ### 安装
 
 克隆仓库并进入项目目录：
@@ -37,34 +30,10 @@ git clone <YOUR_REPOSITORY_URL> go2_nero_deploy
 cd go2_nero_deploy
 ```
 
-推荐使用虚拟环境进行可编辑安装：
+使用现有 Conda 环境进行可编辑安装：
 
 ```bash
-python3.11 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e .
-```
-
-也可以直接安装 `requirements.txt` 中的运行依赖，再以可编辑模式安装当前项目：
-
-```bash
-python -m pip install -r requirements.txt
-python -m pip install -e . --no-deps
-```
-
-如果需要 CPU 版 PyTorch，可先安装 CPU wheel，再安装项目依赖：
-
-```bash
-python -m pip install torch==2.7.0 --index-url https://download.pytorch.org/whl/cpu
-python -m pip install -e .
-```
-
-也可以使用 Conda：
-
-```bash
-conda create -n go2-nero python=3.11
-conda activate go2-nero
+conda activate unitree_deploy
 python -m pip install -e .
 ```
 
@@ -94,9 +63,12 @@ go2-nero sim
 | --- | --- |
 | `Z` | 在 `Idle` 请求起身 |
 | `C` | 在 `Ready` 且运动键和 Shift 均已释放时接管控制 |
-| `Shift` + `W` / `S` | 前进 / 后退 |
-| `Shift` + `A` / `D` | 左移 / 右移 |
-| `Shift` + `Q` / `E` | 左转 / 右转 |
+| `Tab` | 在 `WBC` 中切换 `WALK` / `ARM` 模式，切换后先回中再操作 |
+| `WALK` 模式下 `Shift` + `W` / `S` | 前进 / 后退 |
+| `WALK` 模式下 `Shift` + `A` / `D` | 左移 / 右移 |
+| `WALK` 模式下 `Shift` + `Q` / `E` | 左转 / 右转 |
+| `ARM` 模式下 `1`–`7` | 选择 NERO 的 J1–J7 |
+| `ARM` 模式下 `Shift` + `W` / `S` | 增加 / 减少选中关节角度 |
 | `X` | 执行受控停机 |
 | `Esc` | 立即撤销仿真输出并锁存故障 |
 | `R` | 在 `Stopped` 或 `Fault` 状态复位到 `Idle` |
@@ -106,11 +78,11 @@ go2-nero sim
 1. 启动后确认窗口显示 `Idle`，然后按 `Z`。
 2. 等待趴姿准备、起身、腿姿对齐和机械臂归位完成，直到状态变为 `Ready`。
 3. 释放方向键和 Shift，按 `C`。系统会进入 3 秒预热，检查站姿和关节误差后再进入 `WBC`。
-4. 在 `WBC` 中按住 `Shift` 和对应方向键控制底盘。释放按键、窗口失焦或输入超时时，速度指令会逐步归零。
+4. `WBC` 接管后默认为 `WALK`。按住 `Shift` 和 `W/S`、`A/D` 或 `Q/E` 控制底盘速度。按 `Tab` 切到 `ARM`，先松开方向键和 `Shift`，再按 `1`–`7` 选择关节，按住 `Shift` + `W/S` 小幅调整目标角度。机械臂键盘目标独立于 WBC 的 7 路策略输出。释放输入、窗口失焦或输入超时时，底盘速度指令逐步归零，机械臂保持最后目标。
 5. 按 `X` 执行受控停机。系统先减速，确认基座稳定，再收回机械臂并趴下。
 6. 在 `Stopped` 或 `Fault` 状态，释放方向键和 Shift，确认机身稳定后按 `R` 返回 `Idle`。
 
-仿真中的速度上限为前后 `0.25 m/s`、横移 `0.15 m/s`、转向 `0.35 rad/s`。键盘当前只控制底盘速度，末端执行器使用配置中的固定目标。
+仿真中的速度上限为前后 `0.25 m/s`、横移 `0.15 m/s`、转向 `0.35 rad/s`。臂控模式下 Go2 速度目标为零，键盘按 `0.25 rad/s` 的目标速度微调所选关节，并限于 MJCF 关节范围。WBC 仍运行完整 19 维网络以维持观测历史，但 MuJoCo 腿控只读取前 12 路输出，机械臂目标来自键盘和状态机的固定停靠流程。
 
 `Esc` 会在现代码中撤销 MuJoCo 输出并进入故障锁存，它是仿真界面的软件急停。接入实机时仍需要独立的硬件急停和设备侧停止链路。
 
@@ -165,7 +137,7 @@ go2-nero sim
 │   ├── keyboard_viewer.py      # GLFW 窗口与键盘输入
 │   ├── native_viewer.py        # Linux X11 原生窗口
 │   ├── policy.py               # TorchScript 推理
-│   ├── runtime.py              # 使能、输入超时、安全控制与输出撤销
+│   ├── runtime.py              # 使能、模式切换、输入超时和速度控制
 │   ├── safety.py               # 反馈和目标合法性检查
 │   ├── state_machine.py        # 起身、接管、停机和故障流程
 │   └── telemetry.py            # 速度遥测
@@ -181,7 +153,7 @@ go2-nero sim
 后端反馈 → Runtime → 状态机与策略 → Runtime → 后端输出
 ```
 
-[RobotBackend](src/go2_nero_deploy/interfaces.py) 统一了读取反馈、使能、发送命令、停止和关闭接口。后续接入 Go2 DDS 或 NERO 设备时，可在 `src/go2_nero_deploy/backends/` 下实现同一接口，复用现有状态机、策略和安全检查。
+[RobotBackend](src/go2_nero_deploy/interfaces.py) 封装了当前联合仿真的反馈、使能、发送和停止。规划中的实机后端分别接收 Go2 腿目标和 NERO 遥控目标，接口划分见 [实机部署设计](DEPLOYMENT.md)。
 
 ## 测试
 
@@ -195,6 +167,7 @@ python -m unittest discover -s tests -v
 
 - 起身、预热、WBC 接管和正常停机
 - 输入断连、输入超时和重新进入死区
+- 策略臂输出隔离、选中关节键盘控制和关节范围限制
 - 急停优先级以及故障状态下的复位限制
 - 无输出状态继续推进仿真物理步
 - 反馈时钟停止后的故障锁存
@@ -209,19 +182,6 @@ python -m compileall -q src tests
 
 - 只有 MuJoCo 后端，没有 Go2 DDS、NERO 串口/CAN 或设备桥实现。
 - 没有实机只读探测和显式控制权交接入口。
-- 键盘只控制底盘速度，末端目标固定在配置中。
+- 目前只有仿真键盘臂控，尚未实现通过 NERO SDK 的实机键盘控制。
 - 原生 MuJoCo 侧栏只用于显示，侧栏中的模型编辑不会改变控制状态。
 - 仓库内的仿真阈值、姿态容差和停机时序不能直接迁移到实机。
-- 行走、末端跟踪精度和真实硬件行为均未完成验收。
-
-## 资产与许可证
-
-仓库根目录使用 [Apache License 2.0](LICENSE) 发布项目代码和文档。MuJoCo 场景、机器人网格和 TorchScript 权重包含从上游或现有工程迁移的资源，其来源与再分发条件需要结合原始项目确认。对外发布或商用这些资产前，应保留适用的上游许可证与署名信息。
-
-当前策略权重位于 `assets/policy/go2_nero_wbc.pt`，SHA-256 为：
-
-```text
-08ea0288b36073bfa3e53fea35288c631e191455c1eabcf09a483cc886a003a4
-```
-
-替换模型、网格或权重时，请同步更新相应的来源、许可证和校验值记录。

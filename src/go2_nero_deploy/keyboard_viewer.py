@@ -14,6 +14,7 @@ ACTION_KEYS = {
     glfw.KEY_X: Action.STOP,
     glfw.KEY_ESCAPE: Action.EMERGENCY_STOP,
     glfw.KEY_R: Action.RESET,
+    glfw.KEY_TAB: Action.TOGGLE_MODE,
 }
 AXIS_KEYS = ((glfw.KEY_W, glfw.KEY_S), (glfw.KEY_A, glfw.KEY_D), (glfw.KEY_Q, glfw.KEY_E))
 DEADMAN_KEYS = {glfw.KEY_LEFT_SHIFT, glfw.KEY_RIGHT_SHIFT}
@@ -47,6 +48,7 @@ class KeyboardViewer:
         self.focused = False
         self.held: set[int] = set()
         self.actions: set[Action] = set()
+        self.selected_arm_joint = 0
         self.camera = mujoco.MjvCamera()
         self.options = mujoco.MjvOption()
         self.scene = mujoco.MjvScene(model, maxgeom=5000)
@@ -98,6 +100,8 @@ class KeyboardViewer:
                 self.held.add(key)
             if key in ACTION_KEYS:
                 self.actions.add(ACTION_KEYS[key])
+            if glfw.KEY_1 <= key <= glfw.KEY_7:
+                self.selected_arm_joint = key - glfw.KEY_1
 
     def _on_cursor(self, window, x, y):
         previous, self.cursor = self.cursor, (x, y)
@@ -132,11 +136,15 @@ class KeyboardViewer:
             axes=(vx, vy, yaw_rate),
             actions=frozenset(self.actions),
             motion_neutral=not bool(DIRECTION_KEYS & self.held),
+            selected_arm_joint=self.selected_arm_joint,
         )
         self.actions.clear()
         return sample
 
-    def render(self, state: State, detail: str, *, telemetry: VelocityTelemetry | None = None) -> None:
+    def render(
+        self, state: State, detail: str, *, telemetry: VelocityTelemetry | None = None,
+        control_detail: str = "",
+    ) -> None:
         width, height = glfw.get_framebuffer_size(self.window)
         if width <= 0 or height <= 0:
             return
@@ -153,6 +161,6 @@ class KeyboardViewer:
             )
         mujoco.mjr_overlay(
             mujoco.mjtFont.mjFONT_NORMAL, mujoco.mjtGridPos.mjGRID_TOPLEFT, viewport,
-            STATE_LABELS[state], detail, self.context,
+            STATE_LABELS[state], "\n".join(part for part in (detail, control_detail) if part), self.context,
         )
         glfw.swap_buffers(self.window)

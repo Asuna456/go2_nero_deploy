@@ -40,6 +40,8 @@ class StateMachine:
         self.transitions = [self.state]
         self.since = 0.0
         self.start_q = self.default_q
+        self.arm_target = self.default_q[12:].copy()
+        self.arm_limits = np.asarray([[-np.inf, np.inf]] * 7, dtype=np.float64)
         self.stop_reason = None
         self.settled_since: float | None = None
         self.wbc_since = 0.0
@@ -53,6 +55,7 @@ class StateMachine:
             self.policy.reset()
         elif state == State.WBC:
             self.wbc_since = feedback.time
+            self.arm_target = feedback.q[12:].copy()
         elif state == State.BRAKE:
             self.settled_since = None
         elif state == State.READ_ONLY:
@@ -124,6 +127,18 @@ class StateMachine:
         error = np.abs(feedback.q - self.default_q)
         return np.max(error[:12]) < 0.9 and np.max(error[12:]) <= np.radians(10)
 
+    def set_arm_limits(self, limits) -> None:
+        limits = np.asarray(limits, dtype=np.float64)
+        if limits.shape != (7, 2) or np.isnan(limits).any() or np.any(limits[:, 0] > limits[:, 1]):
+            raise ValueError("invalid arm joint limits")
+        self.arm_limits = limits
+
+    def adjust_arm_joint(self, index: int, delta: float) -> None:
+        if not 0 <= index < 7 or not np.isfinite(delta):
+            raise ValueError("invalid arm joint adjustment")
+        lower, upper = self.arm_limits[index]
+        self.arm_target[index] = np.clip(self.arm_target[index] + delta, lower, upper)
+
     def target(self, feedback: RobotState) -> JointTarget:
         age = feedback.time - self.since
         kp, kd = np.full(12, 50.0), np.full(12, 0.8)
@@ -145,7 +160,10 @@ class StateMachine:
             q[12:] = self._blend(self.default_q, age, 1.2)[12:]
         elif self.state in (State.WARMUP, State.WBC, State.BRAKE):
             live = self.state != State.WARMUP
-            q = self.policy.step(feedback, self.velocity, self.ee_target, enabled=live)
+            policy_q = self.policy.step(feedback, self.velocity, self.ee_target, enabled=live)
+            q = policy_q.copy()
+            if self.state in (State.WBC, State.BRAKE):
+                q[12:] = self.arm_target
             if live:
                 # Preserve the previous commanded pose at handover, then blend into WBC.
                 alpha = min((feedback.time - self.wbc_since) / 0.2, 1.0)
@@ -158,6 +176,8 @@ class StateMachine:
             q = self._blend(q, age, 0.8)
         elif self.state == State.STOP:
             q = self._blend(np.concatenate((LYING, self.start_q[12:])), age, 0.8)
+        if self.state not in (State.HOME, State.STOW, State.STOP, State.LIE, State.STAND, State.ALIGN):
+            q[12:] = self.arm_target
         return JointTarget(q, kp, kd)
 
     def _blend(self, target, age, duration):
