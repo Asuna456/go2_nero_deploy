@@ -1,5 +1,6 @@
 model: ../assets/mujoco/go2_nero/go2_nero_mounted_scene.xml
-policy: ../assets/policy/go2_nero_wbc.pt
+# policy: ../assets/policy/go2_nero_wbc.pt
+policy: ../assets/policy/policy.pt
 timestep: 0.005
 decimation: 4
 default_angles: [-0.1, 0.8, -1.5, 0.1, 0.8, -1.5, -0.1, 1.0, -1.5, 0.1, 1.0, -1.5,

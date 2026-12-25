@@ -4,7 +4,7 @@ Go2 四足机器人与 NERO 七轴机械臂的独立部署项目。当前版本�
 
 > **当前范围**
 >
-> 本仓库目前实现 `go2-nero sim`。Go2 DDS、Go2 侧 NERO CAN 服务以及实机启动入口仍待接入和验证。
+> 本仓库实现 MuJoCo 仿真、Go2 DDS 只读探测和实机配置校验。Go2/NERO 实机运动控制后端与 Go2 侧 NERO CAN 服务仍待实现和验证。
 
 实机目标是由策略控制 Go2 腿关节，由遥控器经 AgileX SDK 控制 NERO。项目框架、下载清单和建成后的操作顺序见 [实机部署设计](DEPLOYMENT.md)。
 
@@ -52,6 +52,8 @@ go2-nero sim
 | 打开 MuJoCo 键盘控制窗口 | `go2-nero sim` |
 | 显示期望速度与实测速度 | `go2-nero sim --telemetry` |
 | 显式指定配置 | `go2-nero sim --config configs/sim.yaml` |
+| 只读接收 Go2 状态 | `go2-nero probe-go2 --iface <网卡名> --domain 0` |
+| 检查实机配置 | `go2-nero check-real-config --config configs/real.local.yaml` |
 | 查看命令行帮助 | `go2-nero --help` |
 | 查看仿真子命令帮助 | `go2-nero sim --help` |
 

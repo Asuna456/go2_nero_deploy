@@ -1,6 +1,6 @@
 # Go2 策略控制与 NERO 遥控部署
 
-当前仓库可运行 `go2-nero sim`，支持键盘在 `WALK` 和 `ARM` 模式间切换，操作 MuJoCo 联合仿真。Go2 DDS 实机后端、Go2 侧 NERO CAN 桥和实机启动命令仍待实现与联调。
+当前仓库可运行 `go2-nero sim`，支持键盘在 `WALK` 和 `ARM` 模式间切换，操作 MuJoCo 联合仿真。`go2-nero probe-go2` 可只读订阅 Go2 的 `rt/lowstate`，`go2-nero check-real-config` 可检查经确认的实机配置。实机运动控制后端和 Go2 侧 NERO CAN 服务仍待硬件信息确认后实现与联调。
 
 ## 控制架构
 
@@ -89,22 +89,29 @@ go2_nero_deploy/
 
 实机配置分组记录 `go2`（网卡、DDS domain、关节映射）、`nero`（CAN 归属、接口、波特率、固件、零位和范围）、`policy`（权重和推理配置）及 `remote`（接收方式、按键、死区和超时）。若 CAN 在另一台机器，则在该机器加服务入口及本地看门狗。Go2 侧采用只含腿目标的命令类型，NERO 侧采用只含遥控目标的命令类型。整机停机联锁可以停止两侧，运动目标各自生成。
 
-## 项目建好后怎么用
-
-以下是**拟实现**的命令。现场参数填入 `configs/real.local.yaml`，该文件用于保存经联调确认的配置。
+## 当前可执行的实机准备步骤
 
 ```bash
-go2-nero real --config configs/real.local.yaml --probe
-go2-nero real --config configs/real.local.yaml --mode arm --enable-motion
-go2-nero real --config configs/real.local.yaml --mode legs --enable-motion
-go2-nero real --config configs/real.local.yaml --mode combined --enable-motion
+cp configs/real.example.yaml configs/real.local.yaml
+go2-nero probe-go2 --iface <Go2直连网卡> --domain 0
+go2-nero check-real-config --config configs/real.local.yaml
 ```
 
-1. **安装和探测**。确认 Go2 直连网卡、NERO 电源和 CAN、遥控器输入。启动远端 NERO 服务（仅 CAN 位于另一台节点时），再运行 `--probe` 验证 Go2 的 IMU、12 个腿关节、遥控输入以及 NERO 的 7 轴反馈。需要显式使能才能看到反馈的固件，在后续臂单测阶段完成该项检查。只读入口保持无运动输出。[NERO 固件反馈流程](https://github.com/agilexrobotics/pyAgxArm/blob/master/docs/nero/first_time_user_guide_can.md)
-2. **机械臂单测**。在底盘稳定、活动范围清空时运行 `--mode arm`。确认键盘输入回中后显式使能，用 `1`–`7` 选择一个关节，按住 `Shift` 并短按 `W/S` 产生小幅目标变化。松开 `Shift` 即停止改变目标，切换关节前先回中。停臂方式按负载和固件实测，健康状态可保持位置。
-3. **机器狗单测**。把 NERO 固定在经过验证的停放姿态，运行 `--mode legs`。人工请求起身并在站稳后接管。Go2 低层链路取得控制权后才允许输出，避免和原厂运动服务同时下发。先测试零速度和稳定站立，再由速度请求控制低速行走。若输入没有提供速度请求，默认目标为零。腿单测模式在使用联合权重时仍需要其合同要求的臂观测。
-4. **整机操作**。通过前两项后运行 `--mode combined`。键盘用 `Tab` 切换 **臂控 / 行走** 模式，切换前松开 `Shift` 和方向键。臂控模式把 Go2 速度请求归零，Go2 策略继续维持站立，按键只改变选中臂关节目标。行走模式保持机械臂目标，键盘方向键提供 `vx / vy / wz`，由策略生成腿动作。首轮验收先做站立时键盘控臂和固定臂时 Go2 低速行走。
-5. **停止**。正常停止时先取消键盘运动请求，再按实测顺序停稳底盘、保持或停放机械臂、释放设备控制权。窗口失焦、设备反馈超时或推理失败时，触发已验证的设备停机动作并保持故障，恢复后重新人工使能。若本机失去 Go2 侧 NERO 服务连接，由本地看门狗执行停臂流程。实机使用前验证现场急停和断联处置。
+1. 将示例复制为 `configs/real.local.yaml`，根据硬件清单补全，运行 `go2-nero check-real-config`。该命令只校验字段完整性，不连接或控制机器人。
+2. 控制主机通过网线接 Go2 后，运行 `go2-nero probe-go2 --iface <网卡名> --domain <DDS域>`。该命令只订阅 `rt/lowstate`，报告电机角度、速度和 IMU 数据，不创建 `rt/lowcmd` 发布器。
+3. 将探测到的 12 路腿电机顺序、固件与低层控制授权方式和 NERO CAN 节点信息发回。确认这些现场参数后，才能实现并检查运动后端及 CAN 桥。当前版本没有实机运动命令，不要用仿真命令替代实机控制。
+
+## 需要确认的硬件信息
+
+- Go2 的具体型号/版本、固件版本，以及 Unitree 低层控制是否已授权。
+- 控制主机连接 Go2 的网卡名、主机 IP/掩码、Go2 IP、DDS domain。运行只读探测后提供输出或报错。
+- `rt/lowstate` 里腿关节实际索引和顺序。探测会输出原始顺序，需要结合型号确认策略的 FR、FL、RR、RL 顺序映射。
+- NERO CAN 实际所在的 Go2 侧计算节点、系统版本和 CPU 架构。提供 CAN 接口名、CAN/CAN-FD 类型、波特率、终端拓扑，以及只读 `candump` 是否收到反馈。
+- NERO 具体型号、固件、SDK 版本、关节反馈顺序与单位、当前零位，以及每轴确认过的安全范围。需要说明末端夹爪型号及当前是否安装。
+- 现场急停位置；Go2 与 NERO 分别在键盘/网络/CAN 断开时应执行的停机行为，以及机械臂当前负载和安全停放姿态。
+- 确认实机策略权重就是现有 19 输出模型，并提供其训练配置中观测历史、默认关节角和动作缩放设置。
+
+小型安全检查仅包括本地配置格式校验、Python 导入/编译检查、现有键盘仿真输入逻辑检查，以及 Go2 DDS 只读接收。任何真实运动测试都要等确认硬件信息、接通急停并完成运动后端审查。
 
 当前仿真的键盘操作已实现如下。按 `Tab` 仅在 WBC 接管后切换模式。切换后先松开移动键和 Shift，再按住 Shift 开始新的输入。窗口失焦会清空按键状态，Go2 速度请求回到零。
 
@@ -117,6 +124,6 @@ go2-nero real --config configs/real.local.yaml --mode combined --enable-motion
 | `ARM` | `Shift` + `W/S` | 增加 / 减少选中关节角度 |
 | 两种模式 | `Tab` | 切换模式，切换时 Go2 速度请求清零 |
 
-运行仿真用 `conda activate unitree_deploy` 后执行 `python -m pip install -e .`，再运行 `go2-nero sim`。项目当前的实机入口和 Go2 侧 CAN 服务仍待实现。
+运行仿真用 `conda activate unitree_deploy` 后执行 `python -m pip install -e .`，再运行 `go2-nero sim`。实机只读探测和配置校验命令已经实现。实机运动控制与 Go2 侧 CAN 服务尚未实现，也没有在真实机器人上验证。
 
 验收时记录两种命令来源，验证策略输出无法写入 NERO 后端。按「仿真验证 → 只读探测 → 有限单设备动作 → 整机运行」推进，覆盖遥控掉线、以太网或 CAN 断开、推理异常、正常停机及人工复位。

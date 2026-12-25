@@ -1,0 +1,38 @@
+# Copy to real.local.yaml after collecting the hardware information in DEPLOYMENT.md.
+# Every field below must be confirmed before a motion backend can be enabled.
+go2:
+  network_interface: "REPLACE_WITH_ETHERNET_INTERFACE"
+  dds_domain: 0
+  robot_model: "REPLACE_WITH_GO2_VARIANT"
+  firmware: "REPLACE_WITH_FIRMWARE_VERSION"
+  motor_indices: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+  low_level_control_authorized: false
+  low_level_mode: "REPLACE_WITH_CONFIRMED_CONTROL_MODE"
+
+policy:
+  path: "../assets/policy/go2_nero_wbc.pt"
+  observation_size: 219
+  output_size: 19
+  controlled_outputs: 12
+
+nero:
+  host: "REPLACE_WITH_GO2_SIDE_CAN_HOST"
+  can_interface: "REPLACE_WITH_CAN_INTERFACE"
+  bitrate: 1000000
+  firmware: "REPLACE_WITH_NERO_FIRMWARE"
+  joint_order: [J1, J2, J3, J4, J5, J6, J7]
+  joint_limits_rad: []
+  command_timeout_seconds: 0.25
+
+operator:
+  input: "keyboard"
+  deadman_key: "space"
+  arm_step_rad: 0.01
+  arm_speed_percent: 10
+
+safety:
+  enable_motion: false
+  go2_feedback_timeout_seconds: 0.10
+  arm_feedback_timeout_seconds: 0.25
+  confirmed_go2_stop_behavior: "REPLACE_AFTER_HARDWARE_CONFIRMATION"
+  confirmed_nero_stop_behavior: "REPLACE_AFTER_HARDWARE_CONFIRMATION"

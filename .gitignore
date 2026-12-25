@@ -33,7 +33,8 @@ MUJOCO_LOG.TXT
 outputs/
 
 # Local development notes
-docs/
+docs/*
+!docs/README.md
 
 # Editors and operating systems
 .idea/
